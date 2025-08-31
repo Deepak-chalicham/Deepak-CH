@@ -1,0 +1,331 @@
+import React, { useState, useEffect } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, doc, setDoc, onSnapshot, collection, query, addDoc, getDocs, where } from 'firebase/firestore';
+
+const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+// Utility function for a simple loading spinner
+const LoadingSpinner = () => (
+  <div className="flex justify-center items-center h-full">
+    <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-500"></div>
+  </div>
+);
+
+// Auth Pages (Login & Signup)
+const AuthPage = ({ page, onSwitchPage, onAuth, loading, error }) => {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onAuth(email, password);
+  };
+
+  return (
+    <div className="flex flex-col items-center justify-center p-6 bg-gray-100 min-h-screen">
+      <div className="w-full max-w-sm bg-white p-8 rounded-2xl shadow-lg">
+        <h2 className="text-3xl font-bold text-center text-gray-800 mb-6">{page === 'login' ? 'Welcome Back!' : 'Create Account'}</h2>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-gray-700 font-medium">Email</label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="mt-1 block w-full px-4 py-2 bg-gray-50 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-gray-700 font-medium">Password</label>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="mt-1 block w-full px-4 py-2 bg-gray-50 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              required
+            />
+          </div>
+          {error && <p className="text-sm text-red-500 text-center">{error}</p>}
+          <button
+            type="submit"
+            disabled={loading}
+            className={`w-full py-2 px-4 rounded-lg font-semibold text-white transition-colors duration-200 ${
+              loading ? 'bg-gray-400 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500'
+            }`}
+          >
+            {loading ? 'Processing...' : page === 'login' ? 'Login' : 'Sign Up'}
+          </button>
+        </form>
+        <p className="mt-4 text-center text-sm text-gray-600">
+          {page === 'login' ? 'New to the app?' : 'Already have an account?'}
+          <button
+            onClick={() => onSwitchPage(page === 'login' ? 'signup' : 'login')}
+            className="text-indigo-600 hover:text-indigo-700 font-semibold ml-1"
+          >
+            {page === 'login' ? 'Sign up' : 'Login'}
+          </button>
+        </p>
+      </div>
+    </div>
+  );
+};
+
+// Landing Pages
+const LandingPage1 = ({ projects, addProject, newProjectName, setNewProjectName, loading, userId }) => {
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (newProjectName.trim() !== '') {
+      addProject(newProjectName);
+      setNewProjectName('');
+    }
+  };
+
+  return (
+    <div className="p-8 bg-gray-50 min-h-screen">
+      <div className="max-w-4xl mx-auto">
+        <h1 className="text-4xl font-extrabold text-gray-900 mb-2">My Projects</h1>
+        <p className="text-gray-500 mb-6">User ID: <span className="font-mono text-xs">{userId}</span></p>
+
+        <form onSubmit={handleSubmit} className="flex mb-8 space-x-2">
+          <input
+            type="text"
+            value={newProjectName}
+            onChange={(e) => setNewProjectName(e.target.value)}
+            placeholder="New project name"
+            className="flex-grow px-4 py-2 rounded-lg border border-gray-300 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            className={`px-6 py-2 rounded-lg font-semibold text-white transition-colors duration-200 ${
+              loading ? 'bg-gray-400 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-700'
+            }`}
+          >
+            Add Project
+          </button>
+        </form>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {projects.length === 0 && !loading && <p className="text-gray-500 col-span-full text-center">No projects found. Add one to get started!</p>}
+          {projects.map((project) => (
+            <div key={project.id} className="bg-white p-6 rounded-2xl shadow-lg border border-gray-200">
+              <h3 className="text-xl font-semibold text-gray-800 mb-2">{project.name}</h3>
+              <p className="text-sm text-gray-500">Created: {new Date(project.createdAt).toLocaleDateString()}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const LandingPage2 = () => (
+  <div className="p-8 bg-gray-50 min-h-screen">
+    <div className="max-w-4xl mx-auto">
+      <h1 className="text-4xl font-extrabold text-gray-900 mb-4">Project Insights Dashboard</h1>
+      <p className="text-lg text-gray-600 mb-6">This page is for visualizing project data and team performance. More features coming soon!</p>
+      
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="bg-white p-6 rounded-2xl shadow-lg border border-gray-200">
+          <h3 className="text-2xl font-semibold text-gray-800 mb-4">Task Completion Rate</h3>
+          <div className="bg-gray-200 h-48 rounded-lg flex items-center justify-center text-gray-500">
+            [Chart Placeholder]
+          </div>
+        </div>
+        <div className="bg-white p-6 rounded-2xl shadow-lg border border-gray-200">
+          <h3 className="text-2xl font-semibold text-gray-800 mb-4">Team Collaboration</h3>
+          <p className="text-gray-600">You can see who is working on what, identify bottlenecks, and get a birds-eye view of your project's health. You'll be able to filter by team, project, or task status.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+// Main App Component
+const App = () => {
+  const [currentPage, setCurrentPage] = useState('login');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [user, setUser] = useState(null);
+  const [db, setDb] = useState(null);
+  const [auth, setAuth] = useState(null);
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [userId, setUserId] = useState(null);
+  const [projects, setProjects] = useState([]);
+  const [newProjectName, setNewProjectName] = useState('');
+
+  // 1. Firebase Initialization and Auth
+  useEffect(() => {
+    try {
+      const app = initializeApp(firebaseConfig);
+      const dbInstance = getFirestore(app);
+      const authInstance = getAuth(app);
+      setDb(dbInstance);
+      setAuth(authInstance);
+
+      const unsubscribe = onAuthStateChanged(authInstance, async (authUser) => {
+        if (authUser) {
+          setUser(authUser);
+          const currentUserId = authUser.uid;
+          setUserId(currentUserId);
+          setCurrentPage('landing1');
+        } else {
+          // Sign in anonymously if no token is available
+          if (typeof __initial_auth_token !== 'undefined') {
+            await signInWithCustomToken(authInstance, __initial_auth_token);
+          } else {
+            await signInAnonymously(authInstance);
+          }
+        }
+        setIsAuthReady(true);
+      });
+      return () => unsubscribe();
+    } catch (e) {
+      console.error("Firebase initialization failed:", e);
+    }
+  }, []);
+
+  // 2. Data Fetching with Real-time Listener (onSnapshot)
+  useEffect(() => {
+    if (isAuthReady && userId && db) {
+      const q = query(collection(db, `artifacts/${appId}/users/${userId}/projects`));
+      const unsubscribe = onSnapshot(q, (snapshot) => {
+        const fetchedProjects = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+        }));
+        setProjects(fetchedProjects);
+        setLoading(false);
+      }, (err) => {
+        console.error("Firestore snapshot error:", err);
+        setError("Failed to fetch projects.");
+        setLoading(false);
+      });
+      return () => unsubscribe();
+    }
+  }, [isAuthReady, userId, db]);
+
+  const handleAuth = async (email, password) => {
+    setLoading(true);
+    setError(null);
+    try {
+      // In a real app, you would use createUserWithEmailAndPassword or signInWithEmailAndPassword here.
+      // For this example, we'll simulate a successful login and save user data.
+      const userRef = doc(db, `artifacts/${appId}/users/${userId}/profile`, 'info');
+      await setDoc(userRef, { email, createdAt: Date.now() });
+      setCurrentPage('landing1');
+      console.log(`${currentPage} successful!`);
+    } catch (e) {
+      console.error(`Auth error during ${currentPage}:`, e);
+      setError(`Failed to ${currentPage}. Please try again.`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await auth.signOut();
+      setUser(null);
+      setUserId(null);
+      setCurrentPage('login');
+      console.log('Logged out successfully.');
+    } catch (e) {
+      console.error('Logout error:', e);
+      setError('Failed to log out.');
+    }
+  };
+
+  const addProject = async (name) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await addDoc(collection(db, `artifacts/${appId}/users/${userId}/projects`), {
+        name,
+        createdAt: Date.now(),
+      });
+      console.log('Project added successfully.');
+    } catch (e) {
+      console.error('Failed to add project:', e);
+      setError('Failed to add project.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const renderContent = () => {
+    if (!isAuthReady) {
+      return <LoadingSpinner />;
+    }
+
+    if (user) {
+      return (
+        <div className="flex flex-col min-h-screen">
+          <nav className="bg-white p-4 shadow-md sticky top-0 z-50">
+            <div className="flex justify-between items-center max-w-7xl mx-auto">
+              <span className="text-2xl font-bold text-indigo-600">Project App</span>
+              <div className="flex space-x-4">
+                <button
+                  onClick={() => setCurrentPage('landing1')}
+                  className={`px-4 py-2 rounded-lg font-medium transition-colors ${
+                    currentPage === 'landing1' ? 'bg-indigo-100 text-indigo-600' : 'text-gray-600 hover:bg-gray-100'
+                  }`}
+                >
+                  My Projects
+                </button>
+                <button
+                  onClick={() => setCurrentPage('landing2')}
+                  className={`px-4 py-2 rounded-lg font-medium transition-colors ${
+                    currentPage === 'landing2' ? 'bg-indigo-100 text-indigo-600' : 'text-gray-600 hover:bg-gray-100'
+                  }`}
+                >
+                  Dashboard
+                </button>
+                <button
+                  onClick={handleLogout}
+                  className="px-4 py-2 rounded-lg bg-red-500 text-white font-medium hover:bg-red-600 transition-colors"
+                >
+                  Logout
+                </button>
+              </div>
+            </div>
+          </nav>
+          <main className="flex-grow">
+            {currentPage === 'landing1' && (
+              <LandingPage1
+                projects={projects}
+                addProject={addProject}
+                newProjectName={newProjectName}
+                setNewProjectName={setNewProjectName}
+                loading={loading}
+                userId={userId}
+              />
+            )}
+            {currentPage === 'landing2' && <LandingPage2 />}
+          </main>
+        </div>
+      );
+    } else {
+      return (
+        <AuthPage
+          page={currentPage}
+          onSwitchPage={setCurrentPage}
+          onAuth={handleAuth}
+          loading={loading}
+          error={error}
+        />
+      );
+    }
+  };
+
+  return (
+    <div className="font-sans antialiased text-gray-900 bg-gray-100">
+      {renderContent()}
+    </div>
+  );
+};
+
+export default App;
